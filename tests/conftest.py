@@ -1,0 +1,21 @@
+import pytest
+from prefect.testing.utilities import prefect_test_harness
+
+
+@pytest.fixture(scope="session")
+def prefect_api():
+    from prefect import get_client
+    from prefect.client.schemas.actions import WorkPoolCreate
+
+    with prefect_test_harness():
+        with get_client(sync_client=True) as client:
+            for name in ("pool-a", "auto-pool"):
+                client.create_work_pool(WorkPoolCreate(name=name, type="process"))
+        yield
+
+
+@pytest.fixture
+def registry():
+    from prefect_django.registry import FlowRegistry
+
+    return FlowRegistry()
