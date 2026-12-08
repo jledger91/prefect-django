@@ -29,7 +29,7 @@ pytest-django.
 ## Deploying flows
 
 Add the package to `INSTALLED_APPS` and the `deploy_flows` management command
-finds the flows in each installed app's `flows.py` and registers a deployment
+finds the flows in each installed app's `flows` module and registers a deployment
 for each one with the Prefect API:
 
 ```
@@ -76,8 +76,22 @@ def sync_users(): ...
 def one_off(): ...
 ```
 
-Every other argument goes to Prefect's `flow`. A plain Prefect `@flow` is
-deployed too, with the defaults alone.
+Every other argument goes to Prefect's `flow`.
 
-Only flows defined in a `flows` module are picked up, not ones it imports
-from elsewhere. Two flows with the same name are an error.
+Like Celery's `@shared_task`, `prefect_django.flow` registers each flow as
+it is defined, under the module path it is defined at, and `deploy_flows`
+imports each installed app's `flows` module so that its flows are defined.
+Plain Prefect flows, flows made with `deploy=False` and flows defined inside
+a function aren't deployed. Two flows with the same name are an error.
+
+`flows` can also be a package, to give each flow a file of its own. As with a
+Celery `tasks` package, its `__init__.py` must import the modules the flows
+are defined in:
+
+```python
+# myapp/flows/__init__.py
+from myapp.flows.sync_users import sync_users
+from myapp.flows.reports import weekly_report
+```
+
+`python manage.py deploy_flows --list` shows what was found.

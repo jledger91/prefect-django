@@ -14,8 +14,25 @@ def prefect_api():
         yield
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def registry():
-    from prefect_django.registry import FlowRegistry
+    """
+    The global registry, holding the demo app's flows. Flows register
+    themselves only when their module is first imported, so each test's
+    changes are undone rather than the registry being emptied.
+    """
+    import sys
 
-    return FlowRegistry()
+    import tests.demo.flows  # noqa: F401
+    from prefect_django.registry import registry
+
+    flows = dict(registry._flows)
+    modules = set(sys.modules)
+    yield registry
+
+    registry._flows.clear()
+    registry._flows.update(flows)
+    # So modules first imported by a test register their flows again later.
+    for name in set(sys.modules) - modules:
+        if name.startswith("tests."):
+            del sys.modules[name]
