@@ -2,8 +2,6 @@
 The `PREFECT_DJANGO` setting, a dict:
 
     PREFECT_DJANGO = {
-        # Deploy every discovered flow when Django starts up.
-        "AUTO_DEPLOY": False,
         # The module each installed app's flows live in.
         "FLOWS_MODULE": "flows",
         # The work pool deployments go to, unless a flow or its app names one.
@@ -23,7 +21,6 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 DEFAULTS: dict[str, Any] = {
-    "AUTO_DEPLOY": False,
     "FLOWS_MODULE": "flows",
     "WORK_POOL": None,
     "WORK_POOLS": {},
@@ -33,7 +30,6 @@ DEFAULTS: dict[str, Any] = {
 
 @dataclass(frozen=True)
 class Settings:
-    auto_deploy: bool = False
     flows_module: str = "flows"
     work_pool: str | None = None
     work_pools: dict[str, str] = field(default_factory=dict)
@@ -58,7 +54,6 @@ def get_settings() -> Settings:
         )
 
     return Settings(
-        auto_deploy=bool(values["AUTO_DEPLOY"]),
         flows_module=values["FLOWS_MODULE"],
         work_pool=values["WORK_POOL"],
         work_pools=dict(values["WORK_POOLS"]),

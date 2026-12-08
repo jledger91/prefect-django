@@ -8,8 +8,8 @@ process (workers, `serve()`, flow-run subprocesses and scripts) when
 `DJANGO_SETTINGS_MODULE` is set, e.g. on the Prefect server itself.
 
 Added to INSTALLED_APPS, it is also a Django app that finds the flows in each
-installed app's `flows` module and, with `PREFECT_DJANGO["AUTO_DEPLOY"]`,
-deploys them when Django starts. See `prefect_django.registry`.
+installed app's `flows` module, for the `deploy_flows` management command to
+deploy. See `prefect_django.registry`.
 """
 
 __all__ = ["FlowRegistry", "flow", "registry"]
