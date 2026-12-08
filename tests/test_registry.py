@@ -11,11 +11,45 @@ def test_autodiscover_finds_flows_defined_in_flows_modules(registry):
 
     assert {e.flow.name: e.entrypoint for e in registry} == {
         "plain": "tests.demo.flows.plain",
-        # Under the attribute it is first found by, not its function name.
+        # Under the name it is defined with, not the alias `hourly`.
         "demo-hourly": "tests.demo.flows._hourly_impl",
     }
+    # A plain Prefect flow, and one made with deploy=False.
     assert "imported-flow" not in registry
     assert "disabled" not in registry
+
+
+@override_settings(INSTALLED_APPS=["prefect_django", "tests.demo_package"])
+def test_autodiscover_finds_flows_in_a_flows_package(registry):
+    registry.autodiscover()
+
+    assert {
+        e.flow.name: e.entrypoint for e in registry if e.app == "tests.demo_package"
+    } == {
+        # Re-exported from the package's __init__, but registered where defined.
+        "nightly": "tests.demo_package.flows.nightly.nightly",
+        "weekly": "tests.demo_package.flows.reports.weekly.weekly",
+    }
+    # Importing another app's flow doesn't move it.
+    plain = next(e for e in registry if e.flow.name == "plain")
+    assert (plain.entrypoint, plain.app) == ("tests.demo.flows.plain", "tests.demo")
+
+    nightly = next(e for e in registry if e.flow.name == "nightly")
+    assert nightly.options == {"cron": "0 0 * * *"}
+    assert (
+        load_flow_from_entrypoint("tests.demo_package.flows.nightly.nightly").name
+        == "nightly"
+    )
+
+
+def test_flows_defined_in_a_function_are_not_registered(registry):
+    from prefect_django import flow
+
+    @flow(name="local")
+    def local():
+        pass
+
+    assert "local" not in registry
 
 
 def test_autodiscover_records_each_flows_app(registry):

@@ -1,11 +1,14 @@
 """
-A registry of the Prefect flows in a Django project's installed apps.
+A registry of the Prefect flows in a Django project's installed apps, much
+like Celery's task registry.
 
-`autodiscover()` imports `<app>.flows` for every installed app and registers
-each flow defined there. `deploy()` registers a deployment for each one with
-the Prefect API, using a module entrypoint (`myapp.flows.my_flow`), so workers
-run the flows from the project code they already have installed: nothing is
-built or pushed.
+`prefect_django.flow` registers each flow with `registry` as it is defined,
+under the module path it is defined at (`myapp.flows.my_flow`).
+`autodiscover()` imports `<app>.flows` for every installed app, so that its
+flows are defined; a `flows` package imports its own modules. `deploy()`
+registers a deployment for each flow with the Prefect API, using that module
+path as the entrypoint, so workers run the flows from the project code they
+already have installed: nothing is built or pushed.
 """
 
 from __future__ import annotations
@@ -32,14 +35,13 @@ class RegisteredFlow:
     # The module path a worker imports the flow from, e.g. "myapp.flows.sync".
     entrypoint: str
     options: dict[str, Any] = field(default_factory=dict)
-    # The installed app the flow was found in (its AppConfig.name), if any.
+    # The installed app the flow belongs to (its AppConfig.name), if any.
     app: str | None = None
 
 
 class FlowRegistry:
     def __init__(self) -> None:
         self._flows: dict[str, RegisteredFlow] = {}
-        self._discovered: set[str] = set()
 
     def __iter__(self) -> Iterator[RegisteredFlow]:
         return iter(self._flows.values())
@@ -55,12 +57,12 @@ class FlowRegistry:
     ) -> RegisteredFlow:
         """
         Register `flow`, importable from the module path `entrypoint`, from
-        the installed app named `app`. Options given here override those set
-        with `flow(deploy=...)`.
+        the installed app named `app`: by default, the app containing that
+        module. Options given here override those set with
+        `flow(deploy=...)`.
         """
         existing = self._flows.get(flow.name)
         if existing and existing.flow is flow and not options:
-            # The same flow bound to a second name: keep the first.
             return existing
 
         options = {**getattr(flow, OPTIONS_ATTR, {}), **options}
@@ -73,7 +75,10 @@ class FlowRegistry:
             )
 
         entry = RegisteredFlow(
-            flow=flow, entrypoint=entrypoint, options=options, app=app
+            flow=flow,
+            entrypoint=entrypoint,
+            options=options,
+            app=app or _containing_app(entrypoint),
         )
         self._flows[flow.name] = entry
         return entry
@@ -83,41 +88,20 @@ class FlowRegistry:
 
     def clear(self) -> None:
         self._flows.clear()
-        self._discovered.clear()
 
     def autodiscover(self, module_name: str = "flows") -> None:
         """
-        Import `<app>.<module_name>` for every installed app and register the
-        flows defined in it. Flows a module only imports from elsewhere are
-        skipped, as are those made with `flow(deploy=False)`.
+        Import `<app>.<module_name>` for every installed app that has one, so
+        that the flows in it are defined and register themselves. As with
+        Celery's `tasks` modules, a `flows` package must import the modules
+        its flows are defined in.
         """
         from django.apps import apps
         from django.utils.module_loading import module_has_submodule
 
         for app_config in apps.get_app_configs():
-            path = f"{app_config.name}.{module_name}"
-            if path in self._discovered:
-                continue
-            if not module_has_submodule(app_config.module, module_name):
-                continue
-            self.register_module(import_module(path), app=app_config.name)
-            self._discovered.add(path)
-
-    def register_module(self, module: Any, app: str | None = None) -> None:
-        """
-        Register the flows defined at the top level of `module`, from the
-        installed app named `app`.
-        """
-        from prefect import Flow
-
-        for attr, value in vars(module).items():
-            if not isinstance(value, Flow):
-                continue
-            if getattr(value.fn, "__module__", None) != module.__name__:
-                continue
-            if not getattr(value, OPTIONS_ATTR, {}).get("enabled", True):
-                continue
-            self.register(value, f"{module.__name__}.{attr}", app=app)
+            if module_has_submodule(app_config.module, module_name):
+                import_module(f"{app_config.name}.{module_name}")
 
     def deploy(
         self,
@@ -142,10 +126,12 @@ class FlowRegistry:
 
         ids: dict[str, UUID] = {}
         for entry in self:
+            # Flows defined before Django's apps were loaded have no app yet.
+            app = entry.app or _containing_app(entry.entrypoint)
             options = {"name": entry.flow.name, **(defaults or {}), **entry.options}
             options["work_pool_name"] = (
                 entry.options.get("work_pool_name")
-                or (work_pools or {}).get(entry.app)
+                or (work_pools or {}).get(app)
                 or options.get("work_pool_name")
                 or work_pool_name
             )
@@ -161,8 +147,6 @@ class FlowRegistry:
             runner_deployment = entry.flow.to_deployment(
                 entrypoint_type=EntrypointType.MODULE_PATH, _sync=True, **options
             )
-            # Prefect derives the entrypoint from the function's name; use the
-            # module attribute the flow was found under instead.
             runner_deployment.entrypoint = entry.entrypoint
             ids[entry.flow.name] = runner_deployment.apply(
                 work_pool_name=options["work_pool_name"], _sync=True
@@ -177,3 +161,14 @@ class FlowRegistry:
 
 
 registry = FlowRegistry()
+
+
+def _containing_app(entrypoint: str) -> str | None:
+    """The installed app the module of `entrypoint` is in, once apps are loaded."""
+
+    from django.apps import apps
+
+    if not apps.apps_ready:
+        return None
+    app_config = apps.get_containing_app_config(entrypoint.rpartition(".")[0])
+    return app_config.name if app_config else None
