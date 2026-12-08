@@ -1,11 +1,9 @@
 import pytest
 from django.core.exceptions import ImproperlyConfigured
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import override_settings
 from prefect import get_client
 from prefect.flows import load_flow_from_entrypoint
-
-from prefect_django import apps as prefect_django_apps
 
 
 def test_autodiscover_finds_flows_defined_in_flows_modules(registry):
@@ -114,70 +112,26 @@ def test_work_pool_comes_from_the_flow_then_its_app_then_the_fallbacks(
     }
 
 
-@pytest.fixture
-def fresh_auto_deploy(monkeypatch):
-    monkeypatch.setattr(prefect_django_apps, "_deployed", False)
-    monkeypatch.delenv("PREFECT__FLOW_RUN_ID", raising=False)
-    from prefect_django.registry import registry
-
-    registry.clear()
-    yield registry
-    registry.clear()
+def test_deploy_flows_command_deploys(prefect_api, capsys):
+    call_command("deploy_flows", "--work-pool", "auto-pool")
+    with get_client(sync_client=True) as client:
+        deployment = client.read_deployment_by_name("plain/plain")
+    assert deployment.work_pool_name == "auto-pool"
+    assert "Deployed plain:" in capsys.readouterr().out
 
 
-def ready():
-    from django.apps import apps
-
-    apps.get_app_config("prefect_django").ready()
-
-
-def test_startup_does_nothing_without_auto_deploy(fresh_auto_deploy):
-    ready()
-    assert len(fresh_auto_deploy) == 0
-
-
-@override_settings(PREFECT_DJANGO={"AUTO_DEPLOY": True, "WORK_POOL": "auto-pool"})
-def test_startup_auto_deploys_once(fresh_auto_deploy, prefect_api):
-    ready()
+@override_settings(PREFECT_DJANGO={"WORK_POOLS": {"tests.demo": "auto-pool"}})
+def test_deploy_flows_command_uses_app_work_pools(prefect_api):
+    call_command("deploy_flows")
     with get_client(sync_client=True) as client:
         deployment = client.read_deployment_by_name("plain/plain")
     assert deployment.work_pool_name == "auto-pool"
 
-    fresh_auto_deploy.clear()
-    ready()  # Already deployed in this process.
-    assert len(fresh_auto_deploy) == 0
 
-
-@override_settings(PREFECT_DJANGO={"AUTO_DEPLOY": True, "WORK_POOL": "auto-pool"})
-def test_startup_skips_flow_run_processes(fresh_auto_deploy, monkeypatch):
-    monkeypatch.setenv("PREFECT__FLOW_RUN_ID", "some-id")
-    ready()
-    assert len(fresh_auto_deploy) == 0
-
-
-@override_settings(PREFECT_DJANGO={"AUTO_DEPLOY": True})
-def test_startup_raises_on_missing_work_pool(fresh_auto_deploy):
-    with pytest.raises(ImproperlyConfigured, match="No work pool"):
-        ready()
-
-
-@override_settings(PREFECT_DJANGO={"AUTO_DEPLOY": True, "WORK_POOL": "auto-pool"})
-def test_startup_logs_api_failures(fresh_auto_deploy, caplog):
-    from prefect.settings import PREFECT_API_URL, temporary_settings
-
-    with temporary_settings({PREFECT_API_URL: "http://127.0.0.1:9/api"}):
-        ready()  # Doesn't raise.
-    assert "auto-deploying flows failed" in caplog.text
-
-
-@override_settings(
-    PREFECT_DJANGO={"AUTO_DEPLOY": True, "WORK_POOLS": {"tests.demo": "auto-pool"}}
-)
-def test_startup_uses_app_work_pools(fresh_auto_deploy, prefect_api):
-    ready()
-    with get_client(sync_client=True) as client:
-        deployment = client.read_deployment_by_name("plain/plain")
-    assert deployment.work_pool_name == "auto-pool"
+@override_settings(PREFECT_DJANGO={})
+def test_deploy_flows_command_requires_a_work_pool():
+    with pytest.raises(CommandError, match="No work pool"):
+        call_command("deploy_flows")
 
 
 @override_settings(PREFECT_DJANGO={"WORK_POOLS": {"tests.demo": "a", "nope": "b"}})
@@ -189,9 +143,11 @@ def test_work_pools_for_apps_not_installed_are_refused():
 
 
 @override_settings(PREFECT_DJANGO={"BOGUS": 1})
-def test_unknown_settings_are_refused(fresh_auto_deploy):
+def test_unknown_settings_are_refused():
+    from prefect_django.conf import get_settings
+
     with pytest.raises(ImproperlyConfigured, match="BOGUS"):
-        ready()
+        get_settings()
 
 
 def test_deploy_flows_command_lists(capsys):
@@ -226,11 +182,10 @@ def test_flow_decorator_passes_flow_kwargs_through():
 
 @override_settings(
     PREFECT_DJANGO={
-        "AUTO_DEPLOY": True,
         "WORK_POOL": "auto-pool",
         "DEPLOYMENT_DEFAULTS": {"crom": "* * * * *"},
     }
 )
-def test_startup_raises_on_unknown_deployment_option(fresh_auto_deploy):
-    with pytest.raises(ImproperlyConfigured, match="crom"):
-        ready()
+def test_deploy_flows_command_refuses_unknown_deployment_options():
+    with pytest.raises(CommandError, match="crom"):
+        call_command("deploy_flows")
