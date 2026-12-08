@@ -10,7 +10,11 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument(
             "--work-pool",
-            help='The work pool to deploy to. Defaults to PREFECT_DJANGO["WORK_POOL"].',
+            help=(
+                "The work pool for flows that don't name one, and whose app "
+                'has none in PREFECT_DJANGO["WORK_POOLS"]. Defaults to '
+                'PREFECT_DJANGO["WORK_POOL"].'
+            ),
         )
         parser.add_argument(
             "--list",
@@ -37,6 +41,7 @@ class Command(BaseCommand):
         try:
             ids = registry.deploy(
                 work_pool_name=work_pool or conf.work_pool,
+                work_pools=conf.work_pools,
                 defaults=conf.deployment_defaults,
             )
         except (ValueError, TypeError) as e:

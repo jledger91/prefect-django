@@ -40,7 +40,9 @@ def auto_deploy(conf) -> None:
     registry.autodiscover(conf.flows_module)
     try:
         registry.deploy(
-            work_pool_name=conf.work_pool, defaults=conf.deployment_defaults
+            work_pool_name=conf.work_pool,
+            work_pools=conf.work_pools,
+            defaults=conf.deployment_defaults,
         )
     except (ValueError, TypeError) as e:
         raise ImproperlyConfigured(f"prefect-django: {e}") from e

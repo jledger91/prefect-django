@@ -38,16 +38,24 @@ INSTALLED_APPS = [..., "prefect_django"]
 PREFECT_DJANGO = {
     "AUTO_DEPLOY": True,         # default False
     "WORK_POOL": "django-pool",  # must already exist
+    "WORK_POOLS": {              # by app, overriding WORK_POOL
+        "billing": "billing-pool",
+    },
     "FLOWS_MODULE": "flows",     # default
     "DEPLOYMENT_DEFAULTS": {},   # Flow.to_deployment() kwargs for every flow
 }
 ```
 
+A flow's work pool is the first of: its own `work_pool_name` (see below),
+its app's entry in `WORK_POOLS`, the one in `DEPLOYMENT_DEFAULTS`, then
+`WORK_POOL`. `WORK_POOLS` is keyed by the name the app has in
+`INSTALLED_APPS`, and every key must be an installed app.
+
 Deployments use a module entrypoint such as `myapp.flows.sync_users`, so
 nothing is built or pushed: the workers must have the project installed and
 importable, with the plugin enabled so Django is set up before the flow
-module is imported. Each deployment is named `default` unless you say
-otherwise.
+module is imported. Each deployment is named after its flow (so
+`sync-users/sync-users`) unless you say otherwise.
 
 Use `prefect_django.flow` in place of Prefect's `flow` to set a flow's own
 deployment options with `deploy=` (`Flow.to_deployment()` arguments):

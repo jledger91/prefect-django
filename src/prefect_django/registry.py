@@ -32,6 +32,8 @@ class RegisteredFlow:
     # The module path a worker imports the flow from, e.g. "myapp.flows.sync".
     entrypoint: str
     options: dict[str, Any] = field(default_factory=dict)
+    # The installed app the flow was found in (its AppConfig.name), if any.
+    app: str | None = None
 
 
 class FlowRegistry:
@@ -48,10 +50,13 @@ class FlowRegistry:
     def __contains__(self, flow_name: object) -> bool:
         return flow_name in self._flows
 
-    def register(self, flow: Flow, entrypoint: str, **options: Any) -> RegisteredFlow:
+    def register(
+        self, flow: Flow, entrypoint: str, *, app: str | None = None, **options: Any
+    ) -> RegisteredFlow:
         """
-        Register `flow`, importable from the module path `entrypoint`.
-        Options given here override those set with `flow(deploy=...)`.
+        Register `flow`, importable from the module path `entrypoint`, from
+        the installed app named `app`. Options given here override those set
+        with `flow(deploy=...)`.
         """
         existing = self._flows.get(flow.name)
         if existing and existing.flow is flow and not options:
@@ -67,7 +72,9 @@ class FlowRegistry:
                 "@flow(name=...)."
             )
 
-        entry = RegisteredFlow(flow=flow, entrypoint=entrypoint, options=options)
+        entry = RegisteredFlow(
+            flow=flow, entrypoint=entrypoint, options=options, app=app
+        )
         self._flows[flow.name] = entry
         return entry
 
@@ -93,11 +100,14 @@ class FlowRegistry:
                 continue
             if not module_has_submodule(app_config.module, module_name):
                 continue
-            self.register_module(import_module(path))
+            self.register_module(import_module(path), app=app_config.name)
             self._discovered.add(path)
 
-    def register_module(self, module: Any) -> None:
-        """Register the flows defined at the top level of `module`."""
+    def register_module(self, module: Any, app: str | None = None) -> None:
+        """
+        Register the flows defined at the top level of `module`, from the
+        installed app named `app`.
+        """
         from prefect import Flow
 
         for attr, value in vars(module).items():
@@ -107,12 +117,13 @@ class FlowRegistry:
                 continue
             if not getattr(value, OPTIONS_ATTR, {}).get("enabled", True):
                 continue
-            self.register(value, f"{module.__name__}.{attr}")
+            self.register(value, f"{module.__name__}.{attr}", app=app)
 
     def deploy(
         self,
         *,
         work_pool_name: str | None = None,
+        work_pools: dict[str, str] | None = None,
         defaults: dict[str, Any] | None = None,
     ) -> dict[str, UUID]:
         """
@@ -120,19 +131,29 @@ class FlowRegistry:
         deployment IDs by flow name.
 
         `defaults` are `Flow.to_deployment()` keyword arguments for every
-        flow; a flow's own options override them. A deployment's name
-        defaults to "default".
+        flow; a flow's own options override them. A deployment is named
+        after its flow unless the options say otherwise.
+
+        A flow's work pool is the first of: its own `work_pool_name`, its
+        app's entry in `work_pools` (keyed by AppConfig.name), the one in
+        `defaults`, then `work_pool_name`.
         """
         from prefect.deployments.runner import EntrypointType
 
         ids: dict[str, UUID] = {}
         for entry in self:
-            options = {"name": "default", **(defaults or {}), **entry.options}
-            options.setdefault("work_pool_name", work_pool_name)
+            options = {"name": entry.flow.name, **(defaults or {}), **entry.options}
+            options["work_pool_name"] = (
+                entry.options.get("work_pool_name")
+                or (work_pools or {}).get(entry.app)
+                or options.get("work_pool_name")
+                or work_pool_name
+            )
             if not options["work_pool_name"]:
                 raise ValueError(
                     f"No work pool for flow {entry.flow.name!r}: set "
-                    'PREFECT_DJANGO["WORK_POOL"] or pass work_pool_name.'
+                    'PREFECT_DJANGO["WORK_POOL"] or ["WORK_POOLS"], or pass '
+                    "work_pool_name."
                 )
 
             # `_sync=True` keeps these calls synchronous even when Django is

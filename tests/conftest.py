@@ -9,7 +9,7 @@ def prefect_api():
 
     with prefect_test_harness():
         with get_client(sync_client=True) as client:
-            for name in ("pool-a", "auto-pool"):
+            for name in ("pool-a", "pool-b", "auto-pool"):
                 client.create_work_pool(WorkPoolCreate(name=name, type="process"))
         yield
 
