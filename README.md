@@ -95,3 +95,32 @@ from myapp.flows.reports import weekly_report
 ```
 
 `python manage.py deploy_flows --list` shows what was found.
+
+## Database connections
+
+Django closes stale or broken database connections around each request,
+and Celery's Django integration does the same around each task. Prefect
+doesn't, and its task runners reuse threads, so a connection the database
+has since dropped (a restart, an idle timeout) would be reused and fail,
+along with every retry on that thread.
+
+`prefect_django.flow` and `prefect_django.task` close them before and after
+each run. Use `task` in place of Prefect's:
+
+```python
+from prefect_django import flow, task
+
+@task(retries=2)
+def save_users(users): ...
+```
+
+A connection inside a transaction is left alone, so a task called within
+`atomic()` keeps it. Async and generator functions aren't wrapped.
+
+pytest-django blocks database access in tests without its `django_db` mark,
+and the check trips that block on a connection an earlier test left open.
+Turn it off in test settings, as Django's test client does:
+
+```python
+PREFECT_DJANGO = {..., "CLOSE_OLD_CONNECTIONS": False}
+```
