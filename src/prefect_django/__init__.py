@@ -10,15 +10,19 @@ process (workers, `serve()`, flow-run subprocesses and scripts) when
 Added to INSTALLED_APPS, it is also a Django app that finds the flows in each
 installed app's `flows` module, for the `deploy_flows` management command to
 deploy. See `prefect_django.registry`.
+
+Its `flow` and `task` decorators replace Prefect's, closing stale database
+connections around each run as Django does around requests. See
+`prefect_django.db`.
 """
 
-__all__ = ["FlowRegistry", "flow", "registry"]
+__all__ = ["FlowRegistry", "flow", "registry", "task"]
 
 import os
 
 from prefect.plugins import HookContext, SetupResult, register_hook
 
-from .decorators import flow
+from .decorators import flow, task
 from .registry import FlowRegistry, registry
 
 PREFECT_PLUGIN_API_REQUIRES = ">=0.1,<1"
