@@ -1,9 +1,29 @@
 [project]
 name = "prefect-django"
-version = "0.4.0"
-description = "Prefect plugin that sets up Django before any flow code runs."
+version = "0.4.1"
+description = "A package to better integrate Prefect into your Django project."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "James Ford" }]
+keywords = ["django", "prefect", "workflow", "orchestration"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: Django",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
 requires-python = ">=3.13"
 dependencies = ["django", "prefect>=3.9,<4"]
+
+[project.urls]
+Homepage = "https://github.com/jledger91/prefect-django"
+Source = "https://github.com/jledger91/prefect-django"
+Issues = "https://github.com/jledger91/prefect-django/issues"
 
 [project.entry-points."prefect.plugins"]
 django = "prefect_django"

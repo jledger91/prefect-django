@@ -9,10 +9,16 @@ sets Django up in each of them.
 
 ## Usage
 
-Install it alongside Django and Prefect 3.9+, for example with uv:
+Install it from PyPI alongside Django and Prefect 3.9+:
 
 ```
-uv add "prefect-django @ git+https://github.com/jledger91/prefect-django@v0.1.0"
+pip install prefect-django
+```
+
+or with uv:
+
+```
+uv add prefect-django
 ```
 
 Then, in each process that runs flows, set:
